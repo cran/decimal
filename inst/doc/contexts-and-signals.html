@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+
+<html>
+
+<head>
+
+<meta charset="utf-8" />
+<meta name="generator" content="pandoc" />
+<meta http-equiv="X-UA-Compatible" content="IE=EDGE" />
+
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+
+
+
+<title>Contexts and Signals</title>
+
+<script>// Pandoc 2.9 adds attributes on both header and div. We remove the former (to
+// be compatible with the behavior of Pandoc < 2.8).
+document.addEventListener('DOMContentLoaded', function(e) {
+  var hs = document.querySelectorAll("div.section[class*='level'] > :first-child");
+  var i, h, a;
+  for (i = 0; i < hs.length; i++) {
+    h = hs[i];
+    if (!/^h[1-6]$/i.test(h.tagName)) continue;  // it should be a header h1-h6
+    a = h.attributes;
+    while (a.length > 0) h.removeAttribute(a[0].name);
+  }
+});
+</script>
+
+<style type="text/css">
+code{white-space: pre-wrap;}
+span.smallcaps{font-variant: small-caps;}
+span.underline{text-decoration: underline;}
+div.column{display: inline-block; vertical-align: top; width: 50%;}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+</style>
+
+
+
+<style type="text/css">
+code {
+white-space: pre;
+}
+.sourceCode {
+overflow: visible;
+}
+</style>
+<style type="text/css" data-origin="pandoc">
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+{ counter-reset: source-line 0; }
+pre.numberSource code > span
+{ position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+{ content: counter(source-line);
+position: relative; left: -1em; text-align: right; vertical-align: baseline;
+border: none; display: inline-block;
+-webkit-touch-callout: none; -webkit-user-select: none;
+-khtml-user-select: none; -moz-user-select: none;
+-ms-user-select: none; user-select: none;
+padding: 0 4px; width: 4em;
+color: #aaaaaa;
+}
+pre.numberSource { margin-left: 3em; border-left: 1px solid #aaaaaa; padding-left: 4px; }
+div.sourceCode
+{ }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+code span.al { color: #ff0000; font-weight: bold; } 
+code span.an { color: #60a0b0; font-weight: bold; font-style: italic; } 
+code span.at { color: #7d9029; } 
+code span.bn { color: #40a070; } 
+code span.bu { color: #008000; } 
+code span.cf { color: #007020; font-weight: bold; } 
+code span.ch { color: #4070a0; } 
+code span.cn { color: #880000; } 
+code span.co { color: #60a0b0; font-style: italic; } 
+code span.cv { color: #60a0b0; font-weight: bold; font-style: italic; } 
+code span.do { color: #ba2121; font-style: italic; } 
+code span.dt { color: #902000; } 
+code span.dv { color: #40a070; } 
+code span.er { color: #ff0000; font-weight: bold; } 
+code span.ex { } 
+code span.fl { color: #40a070; } 
+code span.fu { color: #06287e; } 
+code span.im { color: #008000; font-weight: bold; } 
+code span.in { color: #60a0b0; font-weight: bold; font-style: italic; } 
+code span.kw { color: #007020; font-weight: bold; } 
+code span.op { color: #666666; } 
+code span.ot { color: #007020; } 
+code span.pp { color: #bc7a00; } 
+code span.sc { color: #4070a0; } 
+code span.ss { color: #bb6688; } 
+code span.st { color: #4070a0; } 
+code span.va { color: #19177c; } 
+code span.vs { color: #4070a0; } 
+code span.wa { color: #60a0b0; font-weight: bold; font-style: italic; } 
+</style>
+<script>
+// apply pandoc div.sourceCode style to pre.sourceCode instead
+(function() {
+  var sheets = document.styleSheets;
+  for (var i = 0; i < sheets.length; i++) {
+    if (sheets[i].ownerNode.dataset["origin"] !== "pandoc") continue;
+    try { var rules = sheets[i].cssRules; } catch (e) { continue; }
+    var j = 0;
+    while (j < rules.length) {
+      var rule = rules[j];
+      // check if there is a div.sourceCode rule
+      if (rule.type !== rule.STYLE_RULE || rule.selectorText !== "div.sourceCode") {
+        j++;
+        continue;
+      }
+      var style = rule.style.cssText;
+      // check if color or background-color is set
+      if (rule.style.color === '' && rule.style.backgroundColor === '') {
+        j++;
+        continue;
+      }
+      // replace div.sourceCode by a pre.sourceCode rule
+      sheets[i].deleteRule(j);
+      sheets[i].insertRule('pre.sourceCode{' + style + '}', j);
+    }
+  }
+})();
+</script>
+
+
+
+
+<style type="text/css">body {
+background-color: #fff;
+margin: 1em auto;
+max-width: 700px;
+overflow: visible;
+padding-left: 2em;
+padding-right: 2em;
+font-family: "Open Sans", "Helvetica Neue", Helvetica, Arial, sans-serif;
+font-size: 14px;
+line-height: 1.35;
+}
+#TOC {
+clear: both;
+margin: 0 0 10px 10px;
+padding: 4px;
+width: 400px;
+border: 1px solid #CCCCCC;
+border-radius: 5px;
+background-color: #f6f6f6;
+font-size: 13px;
+line-height: 1.3;
+}
+#TOC .toctitle {
+font-weight: bold;
+font-size: 15px;
+margin-left: 5px;
+}
+#TOC ul {
+padding-left: 40px;
+margin-left: -1.5em;
+margin-top: 5px;
+margin-bottom: 5px;
+}
+#TOC ul ul {
+margin-left: -2em;
+}
+#TOC li {
+line-height: 16px;
+}
+table {
+margin: 1em auto;
+border-width: 1px;
+border-color: #DDDDDD;
+border-style: outset;
+border-collapse: collapse;
+}
+table th {
+border-width: 2px;
+padding: 5px;
+border-style: inset;
+}
+table td {
+border-width: 1px;
+border-style: inset;
+line-height: 18px;
+padding: 5px 5px;
+}
+table, table th, table td {
+border-left-style: none;
+border-right-style: none;
+}
+table thead, table tr.even {
+background-color: #f7f7f7;
+}
+p {
+margin: 0.5em 0;
+}
+blockquote {
+background-color: #f6f6f6;
+padding: 0.25em 0.75em;
+}
+hr {
+border-style: solid;
+border: none;
+border-top: 1px solid #777;
+margin: 28px 0;
+}
+dl {
+margin-left: 0;
+}
+dl dd {
+margin-bottom: 13px;
+margin-left: 13px;
+}
+dl dt {
+font-weight: bold;
+}
+ul {
+margin-top: 0;
+}
+ul li {
+list-style: circle outside;
+}
+ul ul {
+margin-bottom: 0;
+}
+pre, code {
+background-color: #f7f7f7;
+border-radius: 3px;
+color: #333;
+white-space: pre-wrap; 
+}
+pre {
+border-radius: 3px;
+margin: 5px 0px 10px 0px;
+padding: 10px;
+}
+pre:not([class]) {
+background-color: #f7f7f7;
+}
+code {
+font-family: Consolas, Monaco, 'Courier New', monospace;
+font-size: 85%;
+}
+p > code, li > code {
+padding: 2px 0px;
+}
+div.figure {
+text-align: center;
+}
+img {
+background-color: #FFFFFF;
+padding: 2px;
+border: 1px solid #DDDDDD;
+border-radius: 3px;
+border: 1px solid #CCCCCC;
+margin: 0 5px;
+}
+h1 {
+margin-top: 0;
+font-size: 35px;
+line-height: 40px;
+}
+h2 {
+border-bottom: 4px solid #f7f7f7;
+padding-top: 10px;
+padding-bottom: 2px;
+font-size: 145%;
+}
+h3 {
+border-bottom: 2px solid #f7f7f7;
+padding-top: 10px;
+font-size: 120%;
+}
+h4 {
+border-bottom: 1px solid #f7f7f7;
+margin-left: 8px;
+font-size: 105%;
+}
+h5, h6 {
+border-bottom: 1px solid #ccc;
+font-size: 105%;
+}
+a {
+color: #0033dd;
+text-decoration: none;
+}
+a:hover {
+color: #6666ff; }
+a:visited {
+color: #800080; }
+a:visited:hover {
+color: #BB00BB; }
+a[href^="http:"] {
+text-decoration: underline; }
+a[href^="https:"] {
+text-decoration: underline; }
+
+code > span.kw { color: #555; font-weight: bold; } 
+code > span.dt { color: #902000; } 
+code > span.dv { color: #40a070; } 
+code > span.bn { color: #d14; } 
+code > span.fl { color: #d14; } 
+code > span.ch { color: #d14; } 
+code > span.st { color: #d14; } 
+code > span.co { color: #888888; font-style: italic; } 
+code > span.ot { color: #007020; } 
+code > span.al { color: #ff0000; font-weight: bold; } 
+code > span.fu { color: #900; font-weight: bold; } 
+code > span.er { color: #a61717; background-color: #e3d2d2; } 
+</style>
+
+
+
+
+</head>
+
+<body>
+
+
+
+
+<h1 class="title toc-ignore">Contexts and Signals</h1>
+
+
+
+<p>When you add two decimals, how many digits should the result keep?
+What happens when it doesn’t fit — round it, or error? And which way
+should it round? In decimal arithmetic, these are not hard-coded
+answers: they come from the <strong>context</strong>, an explicit,
+session-wide setting that governs every operation.</p>
+<p>This vignette shows you how to inspect the context, change it
+(safely!), and work with the <em>signals</em> that operations raise
+along the way — conditions like <code>inexact</code>,
+<code>division_by_zero</code>, and <code>overflow</code>.</p>
+<p>If you haven’t yet, start with
+<code>vignette(&quot;decimal-values&quot;)</code>: values themselves are
+immutable. Parsing and promotion to a finer shared scale are exact; an
+explicit coarser scale is a quantization request. The context shapes
+arithmetic and quantization, so changing it never changes values already
+created.</p>
+<div class="sourceCode" id="cb1"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb1-1"><a href="#cb1-1" tabindex="-1"></a><span class="fu">library</span>(decimal)</span></code></pre></div>
+<div id="the-default-context" class="section level2">
+<h2>The default context</h2>
+<p>You can look at the active context at any time:</p>
+<div class="sourceCode" id="cb2"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb2-1"><a href="#cb2-1" tabindex="-1"></a><span class="fu">get_decimal_context</span>()</span>
+<span id="cb2-2"><a href="#cb2-2" tabindex="-1"></a><span class="co">#&gt; &lt;decimal_context&gt;</span></span>
+<span id="cb2-3"><a href="#cb2-3" tabindex="-1"></a><span class="co">#&gt;   precision: 28</span></span>
+<span id="cb2-4"><a href="#cb2-4" tabindex="-1"></a><span class="co">#&gt;   rounding:  half_even</span></span>
+<span id="cb2-5"><a href="#cb2-5" tabindex="-1"></a><span class="co">#&gt;   emin:      -999999</span></span>
+<span id="cb2-6"><a href="#cb2-6" tabindex="-1"></a><span class="co">#&gt;   emax:      999999</span></span>
+<span id="cb2-7"><a href="#cb2-7" tabindex="-1"></a><span class="co">#&gt;   clamp:     FALSE</span></span>
+<span id="cb2-8"><a href="#cb2-8" tabindex="-1"></a><span class="co">#&gt;   traps:     [division_by_zero, invalid_operation, overflow]</span></span>
+<span id="cb2-9"><a href="#cb2-9" tabindex="-1"></a><span class="co">#&gt;   flags:     []</span></span></code></pre></div>
+<p>The defaults are sensible for most work:</p>
+<ul>
+<li><strong>precision 28</strong> — results keep up to 28 significant
+digits;</li>
+<li><strong>round half even</strong> — banker’s rounding, the same
+default as Python;</li>
+<li><strong><code>Emin = -999999</code> and
+<code>Emax = 999999</code></strong> — generous exponent limits;</li>
+<li><strong>traps on <code>invalid_operation</code>,
+<code>division_by_zero</code>, and <code>overflow</code></strong> — the
+conditions most likely to mean a genuine bug are errors, while routine
+rounding is not.</li>
+</ul>
+</div>
+<div id="changing-the-context-temporarily" class="section level2">
+<h2>Changing the context, temporarily</h2>
+<p>You’ll rarely want to change the context for a whole session.
+Instead, scope the change, in the same spirit as
+<code>withr::with_*()</code> and <code>withr::local_*()</code>.</p>
+<p><code>with_decimal_context()</code> applies a context to a single
+expression, then restores the previous one:</p>
+<div class="sourceCode" id="cb3"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb3-1"><a href="#cb3-1" tabindex="-1"></a>ctx <span class="ot">&lt;-</span> <span class="fu">decimal_context</span>(<span class="at">precision =</span> <span class="dv">2</span><span class="dt">L</span>, <span class="at">traps =</span> <span class="fu">character</span>())</span>
+<span id="cb3-2"><a href="#cb3-2" tabindex="-1"></a></span>
+<span id="cb3-3"><a href="#cb3-3" tabindex="-1"></a><span class="fu">with_decimal_context</span>(ctx, <span class="fu">decimal</span>(<span class="st">&quot;1.25&quot;</span>) <span class="sc">+</span> <span class="fu">decimal</span>(<span class="st">&quot;0&quot;</span>))</span>
+<span id="cb3-4"><a href="#cb3-4" tabindex="-1"></a><span class="co">#&gt; &lt;decimal[1]&gt;</span></span>
+<span id="cb3-5"><a href="#cb3-5" tabindex="-1"></a><span class="co">#&gt; [1] 1.2</span></span>
+<span id="cb3-6"><a href="#cb3-6" tabindex="-1"></a><span class="fu">get_decimal_context</span>()</span>
+<span id="cb3-7"><a href="#cb3-7" tabindex="-1"></a><span class="co">#&gt; &lt;decimal_context&gt;</span></span>
+<span id="cb3-8"><a href="#cb3-8" tabindex="-1"></a><span class="co">#&gt;   precision: 28</span></span>
+<span id="cb3-9"><a href="#cb3-9" tabindex="-1"></a><span class="co">#&gt;   rounding:  half_even</span></span>
+<span id="cb3-10"><a href="#cb3-10" tabindex="-1"></a><span class="co">#&gt;   emin:      -999999</span></span>
+<span id="cb3-11"><a href="#cb3-11" tabindex="-1"></a><span class="co">#&gt;   emax:      999999</span></span>
+<span id="cb3-12"><a href="#cb3-12" tabindex="-1"></a><span class="co">#&gt;   clamp:     FALSE</span></span>
+<span id="cb3-13"><a href="#cb3-13" tabindex="-1"></a><span class="co">#&gt;   traps:     [division_by_zero, invalid_operation, overflow]</span></span>
+<span id="cb3-14"><a href="#cb3-14" tabindex="-1"></a><span class="co">#&gt;   flags:     []</span></span></code></pre></div>
+<p><code>local_decimal_context()</code> applies a context until the
+calling function returns, which is handy when several statements need
+it:</p>
+<div class="sourceCode" id="cb4"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb4-1"><a href="#cb4-1" tabindex="-1"></a>f <span class="ot">&lt;-</span> <span class="cf">function</span>() {</span>
+<span id="cb4-2"><a href="#cb4-2" tabindex="-1"></a>  <span class="fu">local_decimal_context</span>(<span class="fu">decimal_context</span>(<span class="at">precision =</span> <span class="dv">2</span><span class="dt">L</span>, <span class="at">traps =</span> <span class="fu">character</span>()))</span>
+<span id="cb4-3"><a href="#cb4-3" tabindex="-1"></a>  <span class="fu">decimal</span>(<span class="st">&quot;1.234&quot;</span>) <span class="sc">+</span> <span class="fu">decimal</span>(<span class="st">&quot;0&quot;</span>)</span>
+<span id="cb4-4"><a href="#cb4-4" tabindex="-1"></a>}</span>
+<span id="cb4-5"><a href="#cb4-5" tabindex="-1"></a><span class="fu">f</span>()</span>
+<span id="cb4-6"><a href="#cb4-6" tabindex="-1"></a><span class="co">#&gt; &lt;decimal[1]&gt;</span></span>
+<span id="cb4-7"><a href="#cb4-7" tabindex="-1"></a><span class="co">#&gt; [1] 1.2</span></span>
+<span id="cb4-8"><a href="#cb4-8" tabindex="-1"></a><span class="fu">get_decimal_context</span>()</span>
+<span id="cb4-9"><a href="#cb4-9" tabindex="-1"></a><span class="co">#&gt; &lt;decimal_context&gt;</span></span>
+<span id="cb4-10"><a href="#cb4-10" tabindex="-1"></a><span class="co">#&gt;   precision: 28</span></span>
+<span id="cb4-11"><a href="#cb4-11" tabindex="-1"></a><span class="co">#&gt;   rounding:  half_even</span></span>
+<span id="cb4-12"><a href="#cb4-12" tabindex="-1"></a><span class="co">#&gt;   emin:      -999999</span></span>
+<span id="cb4-13"><a href="#cb4-13" tabindex="-1"></a><span class="co">#&gt;   emax:      999999</span></span>
+<span id="cb4-14"><a href="#cb4-14" tabindex="-1"></a><span class="co">#&gt;   clamp:     FALSE</span></span>
+<span id="cb4-15"><a href="#cb4-15" tabindex="-1"></a><span class="co">#&gt;   traps:     [division_by_zero, invalid_operation, overflow]</span></span>
+<span id="cb4-16"><a href="#cb4-16" tabindex="-1"></a><span class="co">#&gt;   flags:     []</span></span></code></pre></div>
+<p>Either way, the previous context comes back automatically when the
+scope ends — even if an error interrupts it.</p>
+</div>
+<div id="signals-and-sticky-flags" class="section level2">
+<h2>Signals and sticky flags</h2>
+<p>Decimal operations <em>signal</em> noteworthy conditions: a result
+was rounded, a division hit zero, a value overflowed. What happens next
+depends on the context, and each signal gets one of three
+dispositions:</p>
+<ul>
+<li><strong>Trapped</strong> — the operation raises a classed R
+error.</li>
+<li><strong>Reported</strong> — the signal is recorded as a flag
+<em>and</em> surfaced as a warning. This is the default for any signal
+you haven’t trapped.</li>
+<li><strong>Silent</strong> — the signal is recorded as a flag
+only.</li>
+</ul>
+<p>The flags are <em>sticky</em>: once raised, they stay raised until
+you clear them, so you can run a whole computation and check afterwards
+what happened along the way:</p>
+<div class="sourceCode" id="cb5"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb5-1"><a href="#cb5-1" tabindex="-1"></a>ctx <span class="ot">&lt;-</span> <span class="fu">decimal_context</span>(<span class="at">precision =</span> <span class="dv">2</span><span class="dt">L</span>, <span class="at">traps =</span> <span class="fu">character</span>())</span>
+<span id="cb5-2"><a href="#cb5-2" tabindex="-1"></a><span class="fu">with_decimal_context</span>(ctx, {</span>
+<span id="cb5-3"><a href="#cb5-3" tabindex="-1"></a>  <span class="fu">clear_decimal_flags</span>()</span>
+<span id="cb5-4"><a href="#cb5-4" tabindex="-1"></a>  <span class="fu">decimal</span>(<span class="st">&quot;1.25&quot;</span>) <span class="sc">+</span> <span class="fu">decimal</span>(<span class="st">&quot;0&quot;</span>)</span>
+<span id="cb5-5"><a href="#cb5-5" tabindex="-1"></a>  <span class="fu">decimal</span>(<span class="st">&quot;1&quot;</span>) <span class="sc">/</span> <span class="fu">decimal</span>(<span class="st">&quot;8&quot;</span>)</span>
+<span id="cb5-6"><a href="#cb5-6" tabindex="-1"></a>  <span class="fu">decimal_flags</span>()</span>
+<span id="cb5-7"><a href="#cb5-7" tabindex="-1"></a>})</span>
+<span id="cb5-8"><a href="#cb5-8" tabindex="-1"></a><span class="co">#&gt; [1] &quot;inexact&quot; &quot;rounded&quot;</span></span></code></pre></div>
+<p>Both operations had to round to fit two significant digits, raising
+<code>inexact</code> and <code>rounded</code>; the flags simply stay
+raised across the whole block. Use <code>clear_decimal_flags()</code> to
+start a fresh slate before a computation you want to audit.</p>
+</div>
+<div id="reporting-signals" class="section level2">
+<h2>Reporting signals</h2>
+<p>By default, any signal that isn’t trapped is also <em>reported</em> —
+surfaced as a warning as it occurs, so precision loss never passes
+silently:</p>
+<div class="sourceCode" id="cb6"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb6-1"><a href="#cb6-1" tabindex="-1"></a>withr<span class="sc">::</span><span class="fu">with_options</span>(</span>
+<span id="cb6-2"><a href="#cb6-2" tabindex="-1"></a>  <span class="fu">list</span>(<span class="at">decimal.report_flags =</span> <span class="cn">TRUE</span>),</span>
+<span id="cb6-3"><a href="#cb6-3" tabindex="-1"></a>  <span class="fu">with_decimal_context</span>(</span>
+<span id="cb6-4"><a href="#cb6-4" tabindex="-1"></a>    <span class="fu">decimal_context</span>(<span class="at">precision =</span> <span class="dv">2</span><span class="dt">L</span>, <span class="at">traps =</span> <span class="fu">character</span>()),</span>
+<span id="cb6-5"><a href="#cb6-5" tabindex="-1"></a>    <span class="fu">decimal</span>(<span class="st">&quot;1.25&quot;</span>) <span class="sc">+</span> <span class="fu">decimal</span>(<span class="st">&quot;0&quot;</span>)</span>
+<span id="cb6-6"><a href="#cb6-6" tabindex="-1"></a>  )</span>
+<span id="cb6-7"><a href="#cb6-7" tabindex="-1"></a>)</span>
+<span id="cb6-8"><a href="#cb6-8" tabindex="-1"></a><span class="co">#&gt; Warning: Decimal `+` raised signals: inexact, rounded.</span></span>
+<span id="cb6-9"><a href="#cb6-9" tabindex="-1"></a><span class="co">#&gt; &lt;decimal[1]&gt;</span></span>
+<span id="cb6-10"><a href="#cb6-10" tabindex="-1"></a><span class="co">#&gt; [1] 1.2</span></span></code></pre></div>
+<p>The warning is purely informational; the sticky flags accumulate
+either way. If you’d rather check flags on your own schedule, set
+<code>options(decimal.report_flags = FALSE)</code> and inspect
+<code>decimal_flags()</code> directly — that’s what this vignette does
+behind the scenes to keep the output focused.</p>
+<p>A few operations are exempt from the warning, because for them
+<code>inexact</code>/<code>rounded</code> is the <em>requested</em>
+outcome, not a surprise: <code>quantize()</code> (and
+<code>round()</code> and <code>signif()</code>, which build on it) exist
+precisely to drop digits you named, and <code>sqrt()</code>,
+<code>exp()</code>, <code>log()</code>, and <code>log10()</code> are
+irrational for nearly every input. Division is <em>not</em> exempt —
+it’s only sometimes inexact, so the warning there is genuinely
+informative:</p>
+<div class="sourceCode" id="cb7"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb7-1"><a href="#cb7-1" tabindex="-1"></a>withr<span class="sc">::</span><span class="fu">with_options</span>(</span>
+<span id="cb7-2"><a href="#cb7-2" tabindex="-1"></a>  <span class="fu">list</span>(<span class="at">decimal.report_flags =</span> <span class="cn">TRUE</span>),</span>
+<span id="cb7-3"><a href="#cb7-3" tabindex="-1"></a>  <span class="fu">with_decimal_context</span>(<span class="fu">decimal_context</span>(<span class="at">precision =</span> <span class="dv">10</span><span class="dt">L</span>, <span class="at">traps =</span> <span class="fu">character</span>()), {</span>
+<span id="cb7-4"><a href="#cb7-4" tabindex="-1"></a>    <span class="fu">sqrt</span>(<span class="fu">decimal</span>(<span class="st">&quot;2&quot;</span>))          <span class="co"># inexact, but silent -- expected of sqrt()</span></span>
+<span id="cb7-5"><a href="#cb7-5" tabindex="-1"></a>    <span class="fu">decimal</span>(<span class="st">&quot;1&quot;</span>) <span class="sc">/</span> <span class="fu">decimal</span>(<span class="st">&quot;3&quot;</span>) <span class="co"># inexact, and warns -- not every division is</span></span>
+<span id="cb7-6"><a href="#cb7-6" tabindex="-1"></a>  })</span>
+<span id="cb7-7"><a href="#cb7-7" tabindex="-1"></a>)</span>
+<span id="cb7-8"><a href="#cb7-8" tabindex="-1"></a><span class="co">#&gt; Warning: Decimal `/` raised signals: inexact, rounded.</span></span>
+<span id="cb7-9"><a href="#cb7-9" tabindex="-1"></a><span class="co">#&gt; &lt;decimal[1]&gt;</span></span>
+<span id="cb7-10"><a href="#cb7-10" tabindex="-1"></a><span class="co">#&gt; [1] 0.3333333333</span></span></code></pre></div>
+<p>Exempted operations still update the sticky flags as usual; only the
+warning is suppressed.</p>
+</div>
+<div id="traps-turning-signals-into-errors" class="section level2">
+<h2>Traps: turning signals into errors</h2>
+<p>A trapped signal stops the computation with a classed R error you can
+handle with <code>tryCatch()</code>:</p>
+<div class="sourceCode" id="cb8"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb8-1"><a href="#cb8-1" tabindex="-1"></a><span class="fu">with_decimal_context</span>(<span class="fu">decimal_context</span>(<span class="at">traps =</span> <span class="st">&quot;division_by_zero&quot;</span>), {</span>
+<span id="cb8-2"><a href="#cb8-2" tabindex="-1"></a>  <span class="fu">decimal</span>(<span class="st">&quot;1&quot;</span>) <span class="sc">/</span> <span class="fu">decimal</span>(<span class="st">&quot;0&quot;</span>)</span>
+<span id="cb8-3"><a href="#cb8-3" tabindex="-1"></a>})</span>
+<span id="cb8-4"><a href="#cb8-4" tabindex="-1"></a><span class="co">#&gt; Error in decimal_native_result(decimal_context_call(.Call, decimal_c_binary_op_strings, : Decimal trap during `/` at element 1: division_by_zero.</span></span></code></pre></div>
+<p>The default traps (<code>division_by_zero</code>,
+<code>invalid_operation</code>, <code>overflow</code>) catch the
+conditions that usually indicate a bug. <code>invalid_operation</code>
+groups the standard invalid subconditions, including undefined division
+such as <code>0 / 0</code>. You can go stricter: for example, in a
+context where <em>any</em> loss of precision should be an error —
+reconciling ledgers, say — trap <code>inexact</code> too:</p>
+<div class="sourceCode" id="cb9"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb9-1"><a href="#cb9-1" tabindex="-1"></a>strict <span class="ot">&lt;-</span> <span class="fu">decimal_context</span>(</span>
+<span id="cb9-2"><a href="#cb9-2" tabindex="-1"></a>  <span class="at">traps =</span> <span class="fu">c</span>(<span class="st">&quot;division_by_zero&quot;</span>, <span class="st">&quot;invalid_operation&quot;</span>, <span class="st">&quot;overflow&quot;</span>, <span class="st">&quot;inexact&quot;</span>)</span>
+<span id="cb9-3"><a href="#cb9-3" tabindex="-1"></a>)</span>
+<span id="cb9-4"><a href="#cb9-4" tabindex="-1"></a><span class="fu">with_decimal_context</span>(strict, <span class="fu">decimal</span>(<span class="st">&quot;1&quot;</span>) <span class="sc">/</span> <span class="fu">decimal</span>(<span class="st">&quot;3&quot;</span>))</span>
+<span id="cb9-5"><a href="#cb9-5" tabindex="-1"></a><span class="co">#&gt; Error in decimal_native_result(decimal_context_call(.Call, decimal_c_binary_op_strings, : Decimal trap during `/` at element 1: inexact.</span></span></code></pre></div>
+</div>
+<div id="classifying-values" class="section level2">
+<h2>Classifying values</h2>
+<p>The context even shapes how values are <em>classified</em>. A finite,
+nonzero value is <strong>subnormal</strong> when its exponent falls
+below the context’s <code>emin</code>, meaning fewer significant digits
+are available to it than <code>precision</code> allows; otherwise it’s
+<strong>normal</strong>. So classification depends on the active
+context, not on the value alone — below, <code>1E-3</code> is subnormal
+only because <code>emin = -2L</code> puts it out of the normal
+range:</p>
+<div class="sourceCode" id="cb10"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb10-1"><a href="#cb10-1" tabindex="-1"></a>ctx <span class="ot">&lt;-</span> <span class="fu">decimal_context</span>(<span class="at">precision =</span> <span class="dv">3</span><span class="dt">L</span>, <span class="at">emin =</span> <span class="sc">-</span><span class="dv">2</span><span class="dt">L</span>)</span>
+<span id="cb10-2"><a href="#cb10-2" tabindex="-1"></a><span class="fu">with_decimal_context</span>(ctx, {</span>
+<span id="cb10-3"><a href="#cb10-3" tabindex="-1"></a>  x <span class="ot">&lt;-</span> <span class="fu">decimal</span>(<span class="fu">c</span>(<span class="st">&quot;1E-2&quot;</span>, <span class="st">&quot;1E-3&quot;</span>, <span class="st">&quot;-0&quot;</span>, <span class="st">&quot;NaN&quot;</span>, <span class="st">&quot;sNaN&quot;</span>))</span>
+<span id="cb10-4"><a href="#cb10-4" tabindex="-1"></a>  <span class="fu">number_class</span>(x)</span>
+<span id="cb10-5"><a href="#cb10-5" tabindex="-1"></a>})</span>
+<span id="cb10-6"><a href="#cb10-6" tabindex="-1"></a><span class="co">#&gt; [1] &quot;+Normal&quot;    &quot;+Subnormal&quot; &quot;-Zero&quot;      &quot;NaN&quot;        &quot;sNaN&quot;</span></span></code></pre></div>
+<p>For quick checks there’s a family of predicates:</p>
+<div class="sourceCode" id="cb11"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb11-1"><a href="#cb11-1" tabindex="-1"></a>x <span class="ot">&lt;-</span> <span class="fu">decimal</span>(<span class="fu">c</span>(<span class="st">&quot;NaN&quot;</span>, <span class="st">&quot;sNaN&quot;</span>, <span class="st">&quot;Infinity&quot;</span>, <span class="st">&quot;-0&quot;</span>, <span class="st">&quot;1E-3&quot;</span>))</span>
+<span id="cb11-2"><a href="#cb11-2" tabindex="-1"></a><span class="fu">is_qnan</span>(x)</span>
+<span id="cb11-3"><a href="#cb11-3" tabindex="-1"></a><span class="co">#&gt; [1]  TRUE FALSE FALSE FALSE FALSE</span></span>
+<span id="cb11-4"><a href="#cb11-4" tabindex="-1"></a><span class="fu">is_snan</span>(x)</span>
+<span id="cb11-5"><a href="#cb11-5" tabindex="-1"></a><span class="co">#&gt; [1] FALSE  TRUE FALSE FALSE FALSE</span></span>
+<span id="cb11-6"><a href="#cb11-6" tabindex="-1"></a><span class="fu">is.infinite</span>(x)</span>
+<span id="cb11-7"><a href="#cb11-7" tabindex="-1"></a><span class="co">#&gt; [1] FALSE FALSE  TRUE FALSE FALSE</span></span>
+<span id="cb11-8"><a href="#cb11-8" tabindex="-1"></a><span class="fu">is_zero</span>(x)</span>
+<span id="cb11-9"><a href="#cb11-9" tabindex="-1"></a><span class="co">#&gt; [1] FALSE FALSE FALSE  TRUE FALSE</span></span>
+<span id="cb11-10"><a href="#cb11-10" tabindex="-1"></a><span class="fu">is_signed</span>(x)</span>
+<span id="cb11-11"><a href="#cb11-11" tabindex="-1"></a><span class="co">#&gt; [1] FALSE FALSE FALSE  TRUE FALSE</span></span></code></pre></div>
+<p><code>is_signed()</code> reports the sign bit directly, including on
+zero — it’s how you tell <code>-0</code> apart from <code>0</code>,
+since <code>sign()</code> treats both as <code>0</code>.</p>
+</div>
+
+
+
+<!-- code folding -->
+
+
+<!-- dynamically load mathjax for compatibility with self-contained -->
+<script>
+  (function () {
+    var script = document.createElement("script");
+    script.type = "text/javascript";
+    script.src  = "https://mathjax.rstudio.com/latest/MathJax.js?config=TeX-AMS-MML_HTMLorMML";
+    document.getElementsByTagName("head")[0].appendChild(script);
+  })();
+</script>
+
+</body>
+</html>
