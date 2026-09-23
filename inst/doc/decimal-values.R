@@ -50,6 +50,11 @@ try({
 vctrs::vec_c(decimal("1.20"), 0.5)
 })
 
+## ----eval = requireNamespace("data.table", quietly = TRUE)--------------------
+dt <- data.table::data.table(price = decimal(c("10.00", "9.50", "-3.00")))
+dt[order(price)]
+dt[order(xtfrm(price))]
+
 ## -----------------------------------------------------------------------------
 decimal("1.20") + decimal("2.3")
 sum(decimal(c("1.20", "2.30", "3.40")))

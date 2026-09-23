@@ -94,3 +94,159 @@ test_that("signals become sticky flags and traps raise classed conditions", {
     class = "decimal_division_by_zero"
   )
 })
+
+test_that("string scale counts fractional digits net of the exponent", {
+  expect_identical(
+    decimal:::.decimal_string_scale(
+      c("0", "123", "-123", "0.1", "1.23", "0.00", "1.500")
+    ),
+    c(0L, 0L, 0L, 1L, 2L, 2L, 3L)
+  )
+
+  # An exponent shifts the point, so the scale moves with it and may go negative
+  expect_identical(
+    decimal:::.decimal_string_scale(
+      c("1E+2", "1e+2", "1.23E+5", "1.23e-5", "0E+10", "1E+000")
+    ),
+    c(-2L, -2L, -3L, 7L, -10L, 0L)
+  )
+})
+
+test_that("string scale is NA where no fractional-digit count exists", {
+  # NA, infinities and NaNs carry no scale
+  expect_identical(
+    decimal:::.decimal_string_scale(
+      c(NA_character_, "Infinity", "-Infinity", "NaN", "-NaN", "sNaN")
+    ),
+    rep(NA_integer_, 6L)
+  )
+
+  # Forms that are not canonical decimal strings, including ones mpdecimal
+  # itself would accept, such as a leading "+", a bare ".5" or a trailing "1."
+  expect_identical(
+    decimal:::.decimal_string_scale(
+      c("", "abc", "1.2.3", "1,5", " 1.0", "1.0 ", "+1.0", "1.", ".5", "-.5",
+        "1e", "1e+")
+    ),
+    rep(NA_integer_, 12L)
+  )
+})
+
+test_that("string scale is NA when the exponent leaves integer range", {
+  expect_identical(
+    decimal:::.decimal_string_scale(
+      c("1E+2147483647", "1E-2147483647", "1E+2147483648", "1E-2147483648",
+        "1E+99999999999")
+    ),
+    c(-2147483647L, 2147483647L, NA_integer_, NA_integer_, NA_integer_)
+  )
+})
+
+test_that("string scale rejects a non-character input", {
+  expect_error(decimal:::.decimal_string_scale(1:3), "must be a character vector")
+})
+
+test_that("every kernel rejects an invalid decimal string and reports its index", {
+  # The public API canonicalizes before any other kernel sees a string, so these
+  # parse-failure paths are only reachable through the internal wrappers. Each
+  # frees the handles it holds before raising; driving every operand position
+  # here is what lets the valgrind job check that.
+  bad <- c("1", "not-a-decimal")
+  ok <- c("1", "2")
+  msg <- "Invalid decimal string at element 2"
+
+  expect_error(decimal:::.decimal_canonicalize_strings(bad), msg)
+  expect_error(decimal:::.decimal_classify_strings(bad), msg)
+  expect_error(decimal:::.decimal_format_strings(bad), msg)
+  expect_error(decimal:::.decimal_to_double_strings(bad), msg)
+  expect_error(decimal:::.decimal_to_integer_strings(bad), msg)
+  expect_error(decimal:::.decimal_equal_proxy_strings(bad), msg)
+  expect_error(decimal:::.decimal_order_proxy_strings(bad), msg)
+  expect_error(decimal:::.decimal_unary_op_strings(bad, "-"), msg)
+  expect_error(decimal:::.decimal_math_op_strings(bad, "abs"), msg)
+  expect_error(decimal:::.decimal_rescale_exact_strings(bad, 0L), msg)
+  expect_error(decimal:::.decimal_adjusted_strings(bad), msg)
+  expect_error(decimal:::.decimal_predicate_strings(bad, "nan"), msg)
+  expect_error(decimal:::.decimal_apply_context(bad), msg)
+
+  expect_error(decimal:::.decimal_binary_op_strings(bad, ok, "+"), msg)
+  expect_error(decimal:::.decimal_binary_op_strings(ok, bad, "+"), msg)
+  expect_error(decimal:::.decimal_compare_strings(bad, ok, "=="), msg)
+  expect_error(decimal:::.decimal_compare_strings(ok, bad, "=="), msg)
+  expect_error(decimal:::.decimal_quantize_strings(bad, ok), msg)
+  expect_error(decimal:::.decimal_quantize_strings(ok, bad), msg)
+  expect_error(decimal:::.decimal_same_quantum_strings(bad, ok), msg)
+  expect_error(decimal:::.decimal_same_quantum_strings(ok, bad), msg)
+  expect_error(decimal:::.decimal_divide_strings(bad, ok), msg)
+  expect_error(decimal:::.decimal_divide_strings(ok, bad), msg)
+
+  expect_error(decimal:::.decimal_fma_strings(bad, ok, ok), msg)
+  expect_error(decimal:::.decimal_fma_strings(ok, bad, ok), msg)
+  expect_error(decimal:::.decimal_fma_strings(ok, ok, bad), msg)
+})
+
+test_that("equality proxy keys reduce equal values to one key", {
+  expect_identical(
+    decimal:::.decimal_equal_proxy_strings(c(
+      "1.20",
+      "1.2",
+      "12E-1",
+      "0",
+      "-0",
+      "0.0E5",
+      "-1.500",
+      "NaN",
+      "sNaN",
+      "Infinity",
+      "-Infinity",
+      NA_character_
+    )),
+    c(
+      "1.2",
+      "1.2",
+      "1.2",
+      "0",
+      "0",
+      "0",
+      "-1.5",
+      "NaN",
+      "NaN",
+      "Infinity",
+      "-Infinity",
+      NA_character_
+    )
+  )
+})
+
+test_that("ordering proxy keys sort in numeric order under byte comparison", {
+  ascending <- c(
+    "-Infinity",
+    "-12345",
+    "-1E3",
+    "-999",
+    "-1.5",
+    "-1.05",
+    "-1",
+    "-0.001",
+    "-1E-10",
+    "0",
+    "1E-10",
+    "0.001",
+    "1",
+    "1.05",
+    "1.5",
+    "999",
+    "1E3",
+    "12345",
+    "Infinity",
+    "NaN"
+  )
+  shuffled <- rev(ascending)
+  keys <- decimal:::.decimal_order_proxy_strings(shuffled)
+
+  expect_identical(shuffled[order(keys, method = "radix")], ascending)
+  expect_identical(
+    decimal:::.decimal_order_proxy_strings(c("-0", "0.000", NA_character_)),
+    c("3/0", "3/0", NA_character_)
+  )
+})

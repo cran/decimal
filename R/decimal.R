@@ -32,23 +32,7 @@ decimal_resolve_scale <- function(scale) {
 # string: `coefficient digits after the point - exponent`. NA for elements
 # that are NA, infinities, or NaNs (they carry no fractional-digit count).
 decimal_string_scale <- function(x) {
-  m <- regmatches(
-    x,
-    regexec("^-?([0-9]+)(?:\\.([0-9]+))?(?:[eE]([+-]?[0-9]+))?$", x)
-  )
-
-  vapply(
-    m,
-    function(g) {
-      if (length(g) == 0L) {
-        return(NA_integer_)
-      }
-      frac <- if (nzchar(g[3])) nchar(g[3]) else 0L
-      expo <- if (nzchar(g[4])) as.integer(g[4]) else 0L
-      frac - expo
-    },
-    integer(1)
-  )
+  .decimal_string_scale(x)
 }
 
 decimal_infer_scale <- function(x) {
@@ -465,7 +449,15 @@ is_decimal <- function(x) {
 #' double input raises an error. Quantization uses the active
 #' [decimal_context()].
 #'
-#' @param x A decimal, character, integer, or double vector.
+#' An Arrow `Array` or `ChunkedArray` of any decimal type converts exactly,
+#' taking its scale from the Arrow type rather than from the values, so a
+#' chunk holding only whole numbers keeps its declared fractional digits. An
+#' Arrow integer array converts exactly at every width. Any other Arrow type
+#' converts to an R vector first and then follows the rules above. See
+#' [decimal_arrow] and `vignette("arrow-decimal-types")`.
+#'
+#' @param x A decimal, character, integer, or double vector, or an Arrow
+#'   `Array` or `ChunkedArray`.
 #' @param scale An integer scalar giving the number of fractional digits to
 #'   store, or `NULL` to use the global default or input-specific inference.
 #'
@@ -577,9 +569,59 @@ decimal_from_double <- function(x, scale = NULL) {
 #' @export
 NA_decimal_ <- new_decimal(NA_character_)
 
+# arrow converts a plain decimal field to double and then reapplies the R
+# attributes it recorded for the column, which yields a double wearing the
+# decimal class. The native kernels refuse it; the formatting paths would
+# otherwise print rounded doubles as if they were exact.
+decimal_check_storage <- function(x) {
+  if (is.character(vctrs::vec_data(x))) {
+    return(invisible(x))
+  }
+  rlang::abort(c(
+    "`x` has the decimal class but holds doubles, not decimal strings.",
+    i = paste0(
+      "This happens when arrow converts a plain decimal field to double ",
+      "and reapplies the column's recorded R attributes."
+    ),
+    i = paste0(
+      "Read the table with `arrow_as_data_frame()`, or write the column as ",
+      "the extension type, the default; see `?decimal_arrow`."
+    )
+  ))
+}
+
+# The arguments of base `format()` that change how a number is written. They
+# are refused, so `format(x, scientific = TRUE)` fails loudly rather than
+# pretending.
+decimal_format_refused_args <- c(
+  "nsmall",
+  "scientific",
+  "big.mark",
+  "big.interval",
+  "small.mark",
+  "small.interval",
+  "decimal.mark",
+  "zero.print",
+  "drop0trailing"
+)
+
+# Table printers pass their own arguments to `format()` for every column:
+# `format.data.frame()` passes `digits`, `na.encode` and `justify`, data.table
+# adds `timezone`, and `knitr::kable()` passes `trim`. Rejecting them would make
+# a decimal column impossible to print, so everything else in `...` is accepted
+# and ignored. `digits` is deliberately not honored -- rounding the display of
+# an exact decimal is the surprise this package exists to avoid.
 #' @export
 format.decimal <- function(x, ..., engineering = FALSE) {
-  rlang::check_dots_empty()
+  refused <- intersect(...names(), decimal_format_refused_args)
+  if (length(refused) > 0L) {
+    rlang::abort(c(
+      paste0("Can't apply `", refused[[1L]], "` to a decimal vector."),
+      i = "Decimal vectors are always formatted exactly as stored.",
+      i = "To change the digits, use `round()` or `quantize()` first."
+    ))
+  }
+  decimal_check_storage(x)
   engineering <- decimal_scalar_flag(engineering, "engineering")
   values <- vctrs::vec_data(x)
 
@@ -595,6 +637,7 @@ format.decimal <- function(x, ..., engineering = FALSE) {
 #' @export
 as.character.decimal <- function(x, ...) {
   rlang::check_dots_empty()
+  decimal_check_storage(x)
   decimal_restore_names(vctrs::vec_data(x), names(x))
 }
 
@@ -716,10 +759,52 @@ vec_cast.default.decimal <- function(x, to, ..., x_arg = "", to_arg = "") {
 
 #' @export
 `[<-.decimal` <- function(x, i, value) {
+  # `x[] <- value` assigns to every element.
+  if (missing(i)) {
+    i <- seq_along(x)
+  }
   ptype <- vctrs::vec_ptype_common(x, value)
   x <- vctrs::vec_cast(x, ptype)
   value <- vctrs::vec_cast(value, ptype)
+  # A base vector grows when assigned past its end, and `rbind()` on data frames
+  # builds every column that way. `vec_assign()` refuses, so pad with NA first.
+  if (is.numeric(i)) {
+    end <- max(c(i, 0), na.rm = TRUE)
+    if (end > length(x)) {
+      x <- vctrs::vec_c(x, vctrs::vec_init(x, end - length(x)))
+    }
+  }
   vctrs::vec_assign(x, i, value)
+}
+
+# `match()`, `%in%` and base `merge()` compare what `mtfrm()` returns. The
+# default, `as.character()`, keeps each vector's scale, so 2.5 did not match
+# 2.50 although `==` held. The equality proxy depends on the value alone, so it
+# matches across scales. It writes a whole number that ends in zeros with an
+# exponent, `2e+1`; that is written out in full so 20 still matches `20L` and
+# "20".
+#' @export
+mtfrm.decimal <- function(x) {
+  key <- unname(vctrs::vec_proxy_equal(x))
+  whole <- which(grepl("e+", key, fixed = TRUE))
+  if (length(whole) == 0L) {
+    return(key)
+  }
+
+  exponent <- as.integer(sub("^.*e\\+", "", key[whole]))
+  mantissa <- sub("e.*$", "", key[whole])
+  digits <- sub(".", "", mantissa, fixed = TRUE)
+  sign <- ifelse(startsWith(digits, "-"), "-", "")
+  digits <- sub("^-", "", digits)
+  zeros <- exponent - (nchar(digits) - 1L)
+  # Beyond this the exponent form stays: it is still unique to the value.
+  short <- exponent <= 64L
+  key[whole[short]] <- paste0(
+    sign[short],
+    digits[short],
+    strrep("0", zeros[short])
+  )
+  key
 }
 
 #' @exportS3Method pillar::pillar_shaft
@@ -936,6 +1021,111 @@ Summary.decimal <- function(..., na.rm = FALSE) {
       call. = FALSE
     )
   )
+}
+
+# Type 7 quantiles, the default `stats::quantile()` method, on an already
+# sorted decimal vector. `h` stays exact in double: `probs` are quarters, which
+# are binary fractions, and `n - 1` is a whole number, so the interpolation
+# weight converts to decimal without loss. The interpolation itself runs in
+# decimal arithmetic under the active context.
+decimal_quantile_type7 <- function(sorted, probs) {
+  n <- length(sorted)
+
+  out <- lapply(probs, function(p) {
+    if (n == 1L) {
+      return(sorted)
+    }
+
+    h <- (n - 1L) * p + 1
+    lo <- floor(h)
+    weight <- h - lo
+
+    if (weight == 0) {
+      sorted[lo]
+    } else {
+      step <- sorted[lo + 1L] - sorted[lo]
+      sorted[lo] + decimal(format(weight, scientific = FALSE)) * step
+    }
+  })
+
+  do.call(vctrs::vec_c, out)
+}
+
+#' Summarize a decimal vector
+#'
+#' The six-number summary that [summary()] gives for a numeric vector, computed
+#' in exact decimal arithmetic and returned as a `decimal` vector rather than a
+#' vector of doubles.
+#'
+#' Missing values are removed before the statistics are computed and reported
+#' as an `NA's` entry, matching [summary.default()]. As in base R, `NaN` counts
+#' as missing here, because [is.na()] is true for it.
+#'
+#' The quartiles use the type 7 definition, the default of
+#' [stats::quantile()]. A quantile that falls between two elements is
+#' interpolated, and the mean divides by the number of elements, so both run
+#' under the active decimal context and may raise `inexact` and `rounded`
+#' signals like any other division. The minimum, the maximum, and any quantile
+#' that lands exactly on an element are always exact.
+#'
+#' Because a `decimal` vector carries one shared scale, every entry is padded to
+#' the widest one present -- including the `NA's` count, which is a count rather
+#' than a measured value. Interpolating a quartile can need more digits than the
+#' input carries, which widens that shared scale.
+#'
+#' Interpolating between `-Infinity` and `Infinity` is an invalid operation, and
+#' the default context traps it, so summarizing a vector that spans both signed
+#' infinities raises an error rather than returning `NaN` quartiles. That is the
+#' same error `decimal("Infinity") - decimal("Infinity")` raises. Clear the trap
+#' with [with_decimal_context()] to get base R's `NaN` instead.
+#'
+#' @param object A `decimal` vector.
+#' @param ... These dots must be empty.
+#' @param maxsum,digits Accepted for compatibility with [summary.data.frame()],
+#'   which passes them to every column, and ignored. `digits` in particular is
+#'   not honored: rounding an exact decimal for display is the surprise this
+#'   package exists to avoid.
+#' @return A named `decimal` vector holding `Min.`, `1st Qu.`, `Median`,
+#'   `Mean`, `3rd Qu.` and `Max.`, followed by `NA's` when the input contains
+#'   missing values.
+#' @examples
+#' summary(decimal(c("1.25", "2.50", "3.75", "10.00")))
+#'
+#' # Missing values are counted, not propagated.
+#' summary(decimal(c("1.5", NA, "2.5")))
+#' @export
+summary.decimal <- function(object, ..., maxsum = 100L, digits = NULL) {
+  rlang::check_dots_empty()
+
+  missing_count <- sum(is.na(object))
+  values <- object[!is.na(object)]
+
+  labels <- c("Min.", "1st Qu.", "Median", "Mean", "3rd Qu.", "Max.")
+
+  if (length(values) == 0L) {
+    # `summary(numeric(0))` reports NA for the quantiles and NaN for the mean.
+    out <- vctrs::vec_c(
+      NA_decimal_, NA_decimal_, NA_decimal_,
+      decimal("NaN"),
+      NA_decimal_, NA_decimal_
+    )
+  } else {
+    sorted <- sort(values)
+    quartiles <- decimal_quantile_type7(sorted, c(0, 0.25, 0.5, 0.75, 1))
+    out <- vctrs::vec_c(
+      quartiles[1L], quartiles[2L], quartiles[3L],
+      mean(values),
+      quartiles[4L], quartiles[5L]
+    )
+  }
+
+  if (missing_count > 0L) {
+    out <- vctrs::vec_c(out, decimal(as.character(missing_count)))
+    labels <- c(labels, "NA's")
+  }
+
+  names(out) <- labels
+  out
 }
 
 #' @export

@@ -1,6 +1,6 @@
 Package: decimal
 Title: Exact Arbitrary-Precision Decimal Vectors
-Version: 0.1.0
+Version: 0.1.1
 Authors@R: 
     c(
       person(
@@ -17,7 +17,7 @@ Authors@R:
 Description: Arbitrary-precision vectors with an exact decimal representation,
     avoiding the rounding surprises of binary floating point. Built on the
     'mpdecimal' C library, arithmetic is governed by an explicit decimal
-    context controlling precision, rounding, and signalling, and vectors
+    context controlling precision, rounding, and signaling, and vectors
     integrate with 'vctrs' for use in data frames, 'tibble' objects, summaries,
     and common numeric workflows. Missing values, signed zeros, infinities, and
     not-a-number values are supported throughout. The arithmetic model follows
@@ -25,19 +25,23 @@ Description: Arbitrary-precision vectors with an exact decimal representation,
     <https://speleotrove.com/decimal/decarith.html>.
 License: MIT + file LICENSE
 Language: en-US
+URL: https://github.com/pedrobtz/decimal,
+        https://pedrobtz.github.io/decimal/
+BugReports: https://github.com/pedrobtz/decimal/issues
 Depends: R (>= 4.2.0)
 Imports: methods, rlang, vctrs, withr
-Suggests: covr, knitr, pillar, rmarkdown, tibble, testthat (>= 3.0.0)
+Suggests: arrow, covr, data.table, dplyr, knitr, pillar, R6, rmarkdown,
+        tibble, testthat (>= 3.0.0)
 VignetteBuilder: knitr
 Config/testthat/edition: 3
 Config/Needs/documentation: roxygen2
 Encoding: UTF-8
 NeedsCompilation: yes
 Config/roxygen2/version: 8.0.0
-Packaged: 2026-08-20 11:31:30 UTC; pbtz
+Packaged: 2026-09-23 13:13:23 UTC; pbtz
 Author: Pedro Baltazar [aut, cre, cph],
   Stefan Krah [ctb, cph] (Vendored 'mpdecimal' library in src/mpdecimal;
     see inst/COPYRIGHTS.)
 Maintainer: Pedro Baltazar <pedrobtz@gmail.com>
 Repository: CRAN
-Date/Publication: 2026-08-24 12:40:09 UTC
+Date/Publication: 2026-09-23 14:20:02 UTC
