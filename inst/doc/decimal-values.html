@@ -455,6 +455,39 @@ double needs a scale decided for it, and a string needs to be parsed
 (which can fail), so neither is a lossless, always-safe promotion the
 way integer is. When you mean it, say it — call <code>decimal()</code>
 or <code>as_decimal()</code> explicitly.</p>
+<div id="base-r-functions-that-see-the-text" class="section level3">
+<h3>Base R functions that see the text</h3>
+<p>A few base R functions are not generic and work on the stored text
+rather than through the decimal methods:</p>
+<ul>
+<li><strong><code>min()</code>, <code>max()</code>,
+<code>range()</code>, <code>sum()</code> and
+<code>prod()</code></strong> pick their method from the first argument
+alone. With a decimal first they work as you’d expect, but
+<code>min(10L, decimal(&quot;9&quot;))</code> compares text and returns
+<code>&quot;10&quot;</code>, and <code>sum(1L, x)</code> stops with an error. Put
+a decimal first, <code>min(x, 10L)</code> and <code>sum(x, 1L)</code>,
+or convert the first argument,
+<code>min(as_decimal(10L), x)</code>.</li>
+<li><strong><code>merge()</code></strong> matches a decimal key by
+value, so <code>2.5</code> matches <code>2.50</code>, but with
+<code>sort = TRUE</code>, the default, it orders the result by the key’s
+text: <code>10</code> comes before <code>9</code>. Reorder the result
+with <code>order(xtfrm(key))</code>.</li>
+<li><strong><code>pmax()</code> and <code>pmin()</code></strong> give
+the result the first argument’s attributes. With a decimal first they
+compare values correctly, but they stop with an error when a later
+argument has a finer scale, because the result would carry the first
+argument’s scale: <code>pmax(decimal(&quot;10&quot;), decimal(&quot;9.5&quot;))</code>
+fails. Bring the arguments to a common scale first,
+<code>pmax(as_decimal(decimal(&quot;10&quot;), scale = 1), decimal(&quot;9.5&quot;))</code>,
+or put the finest-scaled one first,
+<code>pmax(decimal(&quot;9.5&quot;), decimal(&quot;10&quot;))</code>. When the first
+argument is not a decimal, <code>pmax(2L, x)</code> returns a character
+vector; write <code>pmax(x, 2L)</code> or
+<code>pmax(as_decimal(2L), x)</code> instead.</li>
+</ul>
+</div>
 <div id="in-a-data.table" class="section level3">
 <h3>In a data.table</h3>
 <p>A <code>data.table</code> holds and prints decimal columns, and

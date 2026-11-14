@@ -5,6 +5,9 @@ has_arrow <- requireNamespace("arrow", quietly = TRUE) &&
 knitr::opts_chunk$set(eval = has_arrow)
 # arrow can be built without Parquet support.
 has_parquet <- has_arrow && arrow::arrow_with_parquet()
+# arrow::write_dataset() builds its plan with dplyr.
+has_dataset <- has_parquet && arrow::arrow_with_dataset() &&
+  requireNamespace("dplyr", quietly = TRUE)
 
 ## ----echo = FALSE, eval = !has_arrow, comment = NA----------------------------
 # message("The arrow package is not available; code output is not shown.")
@@ -85,6 +88,21 @@ as_decimal(t2$amount)
 ## ----include = FALSE, eval = has_parquet--------------------------------------
 unlink(path)
 
+## ----eval = has_dataset-------------------------------------------------------
+dir <- tempfile()
+type <- arrow_decimal_type(20, 3)
+for (values in list(c("1.25", "2.50"), c("3.125", "4.5"))) {
+  part <- arrow::arrow_table(
+    x = arrow::as_arrow_array(decimal::decimal(values), type = type)
+  )
+  name <- paste0(values[1], "-{i}.parquet")
+  arrow::write_dataset(part, dir, basename_template = name)
+}
+sort(dplyr::collect(arrow::open_dataset(dir))$x)
+
+## ----include = FALSE, eval = has_dataset--------------------------------------
+unlink(dir, recursive = TRUE)
+
 ## -----------------------------------------------------------------------------
 foreign <- arrow::arrow_table(
   id = 1:2,
@@ -119,6 +137,9 @@ arrow::infer_type(decimal::decimal(strrep("9", 90)))
 as_decimal(arrow::as_arrow_array(big))
 
 ## -----------------------------------------------------------------------------
+as.vector(arrow::as_arrow_array(decimal::decimal(c("-0.00", "1.25"))))
+
+## -----------------------------------------------------------------------------
 tens <- decimal::decimal(c("12300", "4500"), scale = -2)
-arrow::infer_type(as_decimal(tens, scale = 0))
+arrow::infer_type(tens)
 

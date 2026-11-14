@@ -354,6 +354,17 @@ sides write and read one exactly, which makes it a lossless interchange
 format, and the package uses it in both directions for you. This
 vignette shows the crossings and where the two type systems don’t quite
 line up.</p>
+<blockquote>
+<p><strong>Known issue.</strong> Combining decimal columns that arrow
+typed differently — different scales or storage widths — can silently
+misread values. That includes <code>arrow::concat_arrays()</code>,
+<code>arrow::concat_tables()</code> and
+<code>arrow::open_dataset()</code> over parts written separately,
+followed by <code>collect()</code> or <code>arrange()</code>. Pin one
+type with <code>arrow_decimal_type()</code> for every part you will
+append or combine. See <a href="#combining-parts-written-separately">Combining parts written
+separately</a>.</p>
+</blockquote>
 <div class="sourceCode" id="cb1"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb1-1"><a href="#cb1-1" tabindex="-1"></a><span class="fu">library</span>(decimal)</span></code></pre></div>
 <div id="a-name-collision-to-know-about" class="section level2">
 <h2>A name collision to know about</h2>
@@ -493,11 +504,15 @@ with no extension:</p>
 <div class="sourceCode" id="cb14"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb14-1"><a href="#cb14-1" tabindex="-1"></a>arrow<span class="sc">::</span><span class="fu">as_arrow_array</span>(x, <span class="at">type =</span> arrow<span class="sc">::</span><span class="fu">decimal128</span>(<span class="dv">20</span>, <span class="dv">2</span>))<span class="sc">$</span>type</span>
 <span id="cb14-2"><a href="#cb14-2" tabindex="-1"></a><span class="co">#&gt; Decimal128Type</span></span>
 <span id="cb14-3"><a href="#cb14-3" tabindex="-1"></a><span class="co">#&gt; decimal128(20, 2)</span></span></code></pre></div>
-<p>Either way, Arrow refuses a cast that wouldn’t fit rather than
-rounding silently:</p>
+<p>Either way, a value wider than the pinned type is an error, never a
+rounded or wrapped value. The package checks every value before it hands
+the vector to Arrow, because Arrow’s own cast wraps a value too wide for
+the type’s integer width into a different number:</p>
 <div class="sourceCode" id="cb15"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb15-1"><a href="#cb15-1" tabindex="-1"></a>arrow<span class="sc">::</span><span class="fu">as_arrow_array</span>(x, <span class="at">type =</span> arrow<span class="sc">::</span><span class="fu">decimal128</span>(<span class="dv">2</span>, <span class="dv">2</span>))</span>
-<span id="cb15-2"><a href="#cb15-2" tabindex="-1"></a><span class="co">#&gt; Error:</span></span>
-<span id="cb15-3"><a href="#cb15-3" tabindex="-1"></a><span class="co">#&gt; ! Invalid: Decimal value does not fit in precision 2</span></span></code></pre></div>
+<span id="cb15-2"><a href="#cb15-2" tabindex="-1"></a><span class="co">#&gt; Error in `arrow::as_arrow_array()`:</span></span>
+<span id="cb15-3"><a href="#cb15-3" tabindex="-1"></a><span class="co">#&gt; ! `x` needs 3 digits of precision at scale 2, more than the 2 of `decimal128(2, 2)`.</span></span></code></pre></div>
+<p><code>arrow_decimal_type()</code> also refuses a scale above the
+precision, which Arrow would accept but Parquet rejects.</p>
 </div>
 <div id="plain-fields-and-when-you-want-one" class="section level3">
 <h3>Plain fields, and when you want one</h3>
@@ -554,6 +569,42 @@ table:</p>
 <span id="cb18-10"><a href="#cb18-10" tabindex="-1"></a><span class="fu">as_decimal</span>(t2<span class="sc">$</span>amount)</span>
 <span id="cb18-11"><a href="#cb18-11" tabindex="-1"></a><span class="co">#&gt; &lt;decimal[3]&gt;</span></span>
 <span id="cb18-12"><a href="#cb18-12" tabindex="-1"></a><span class="co">#&gt; [1] 100.05 0.01   12.30</span></span></code></pre></div>
+<div id="combining-parts-written-separately" class="section level3">
+<h3>Combining parts written separately</h3>
+<p>This is a known issue (#37) with no complete fix yet. When a column
+is written without a pinned type, its Arrow type follows the values:
+<code>1.25</code> is stored as <code>decimal128(3, 2)</code> and
+<code>3.125</code> as <code>decimal128(4, 3)</code>. arrow compares two
+of this package’s extension types by name alone, so it treats those two
+types as equal. Combining them can then reinterpret one part’s stored
+integers at the other part’s scale, so that 3.125 reads back as 31.25,
+with no error. This can happen in <code>arrow::concat_arrays()</code>,
+in <code>arrow::concat_tables()</code>, and in
+<code>arrow::open_dataset()</code> over files written separately, when
+the results are collected, sorted or filtered.</p>
+<p>The package checks every chunk it converts. A column whose chunks
+carry different scales or widths raises an error of class
+<code>decimal_arrow_chunk_error</code> instead of being read. Chunks
+that differ only in precision are combined exactly. The package cannot
+see a misread that arrow’s own kernels have already produced:
+<code>arrow::concat_arrays()</code>, and sometimes
+<code>arrange()</code> over a dataset, return the wrong values as one
+consistently typed array.</p>
+<p>The workaround is to pin one type for every part that will be
+appended to or combined with another:</p>
+<div class="sourceCode" id="cb19"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb19-1"><a href="#cb19-1" tabindex="-1"></a>dir <span class="ot">&lt;-</span> <span class="fu">tempfile</span>()</span>
+<span id="cb19-2"><a href="#cb19-2" tabindex="-1"></a>type <span class="ot">&lt;-</span> <span class="fu">arrow_decimal_type</span>(<span class="dv">20</span>, <span class="dv">3</span>)</span>
+<span id="cb19-3"><a href="#cb19-3" tabindex="-1"></a><span class="cf">for</span> (values <span class="cf">in</span> <span class="fu">list</span>(<span class="fu">c</span>(<span class="st">&quot;1.25&quot;</span>, <span class="st">&quot;2.50&quot;</span>), <span class="fu">c</span>(<span class="st">&quot;3.125&quot;</span>, <span class="st">&quot;4.5&quot;</span>))) {</span>
+<span id="cb19-4"><a href="#cb19-4" tabindex="-1"></a>  part <span class="ot">&lt;-</span> arrow<span class="sc">::</span><span class="fu">arrow_table</span>(</span>
+<span id="cb19-5"><a href="#cb19-5" tabindex="-1"></a>    <span class="at">x =</span> arrow<span class="sc">::</span><span class="fu">as_arrow_array</span>(decimal<span class="sc">::</span><span class="fu">decimal</span>(values), <span class="at">type =</span> type)</span>
+<span id="cb19-6"><a href="#cb19-6" tabindex="-1"></a>  )</span>
+<span id="cb19-7"><a href="#cb19-7" tabindex="-1"></a>  name <span class="ot">&lt;-</span> <span class="fu">paste0</span>(values[<span class="dv">1</span>], <span class="st">&quot;-{i}.parquet&quot;</span>)</span>
+<span id="cb19-8"><a href="#cb19-8" tabindex="-1"></a>  arrow<span class="sc">::</span><span class="fu">write_dataset</span>(part, dir, <span class="at">basename_template =</span> name)</span>
+<span id="cb19-9"><a href="#cb19-9" tabindex="-1"></a>}</span>
+<span id="cb19-10"><a href="#cb19-10" tabindex="-1"></a><span class="fu">sort</span>(dplyr<span class="sc">::</span><span class="fu">collect</span>(arrow<span class="sc">::</span><span class="fu">open_dataset</span>(dir))<span class="sc">$</span>x)</span>
+<span id="cb19-11"><a href="#cb19-11" tabindex="-1"></a><span class="co">#&gt; &lt;decimal[4]&gt;</span></span>
+<span id="cb19-12"><a href="#cb19-12" tabindex="-1"></a><span class="co">#&gt; [1] 1.250 2.500 3.125 4.500</span></span></code></pre></div>
+</div>
 <div id="decimal-columns-written-elsewhere" class="section level3">
 <h3>Decimal columns written elsewhere</h3>
 <p>A Parquet file from Spark, DuckDB or pandas carries plain decimal
@@ -562,36 +613,36 @@ those to <code>double</code>. <code>arrow_as_data_frame()</code>
 converts the decimal fields with <code>as_decimal()</code> instead, each
 with the scale its type declares, and leaves every other column to
 arrow:</p>
-<div class="sourceCode" id="cb19"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb19-1"><a href="#cb19-1" tabindex="-1"></a>foreign <span class="ot">&lt;-</span> arrow<span class="sc">::</span><span class="fu">arrow_table</span>(</span>
-<span id="cb19-2"><a href="#cb19-2" tabindex="-1"></a>  <span class="at">id =</span> <span class="dv">1</span><span class="sc">:</span><span class="dv">2</span>,</span>
-<span id="cb19-3"><a href="#cb19-3" tabindex="-1"></a>  <span class="at">amount =</span> arrow<span class="sc">::</span>Array<span class="sc">$</span><span class="fu">create</span>(</span>
-<span id="cb19-4"><a href="#cb19-4" tabindex="-1"></a>    <span class="fu">c</span>(<span class="st">&quot;100.05&quot;</span>, <span class="st">&quot;99999999999999999999.99&quot;</span>)</span>
-<span id="cb19-5"><a href="#cb19-5" tabindex="-1"></a>  )<span class="sc">$</span><span class="fu">cast</span>(arrow<span class="sc">::</span><span class="fu">decimal128</span>(<span class="dv">25</span>, <span class="dv">2</span>))</span>
-<span id="cb19-6"><a href="#cb19-6" tabindex="-1"></a>)</span>
-<span id="cb19-7"><a href="#cb19-7" tabindex="-1"></a>tibble<span class="sc">::</span><span class="fu">as_tibble</span>(<span class="fu">arrow_as_data_frame</span>(foreign))</span>
-<span id="cb19-8"><a href="#cb19-8" tabindex="-1"></a><span class="co">#&gt; # A tibble: 2 × 2</span></span>
-<span id="cb19-9"><a href="#cb19-9" tabindex="-1"></a><span class="co">#&gt;      id                  amount</span></span>
-<span id="cb19-10"><a href="#cb19-10" tabindex="-1"></a><span class="co">#&gt;   &lt;int&gt;                   &lt;dec&gt;</span></span>
-<span id="cb19-11"><a href="#cb19-11" tabindex="-1"></a><span class="co">#&gt; 1     1                  100.05</span></span>
-<span id="cb19-12"><a href="#cb19-12" tabindex="-1"></a><span class="co">#&gt; 2     2 99999999999999999999.99</span></span></code></pre></div>
+<div class="sourceCode" id="cb20"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb20-1"><a href="#cb20-1" tabindex="-1"></a>foreign <span class="ot">&lt;-</span> arrow<span class="sc">::</span><span class="fu">arrow_table</span>(</span>
+<span id="cb20-2"><a href="#cb20-2" tabindex="-1"></a>  <span class="at">id =</span> <span class="dv">1</span><span class="sc">:</span><span class="dv">2</span>,</span>
+<span id="cb20-3"><a href="#cb20-3" tabindex="-1"></a>  <span class="at">amount =</span> arrow<span class="sc">::</span>Array<span class="sc">$</span><span class="fu">create</span>(</span>
+<span id="cb20-4"><a href="#cb20-4" tabindex="-1"></a>    <span class="fu">c</span>(<span class="st">&quot;100.05&quot;</span>, <span class="st">&quot;99999999999999999999.99&quot;</span>)</span>
+<span id="cb20-5"><a href="#cb20-5" tabindex="-1"></a>  )<span class="sc">$</span><span class="fu">cast</span>(arrow<span class="sc">::</span><span class="fu">decimal128</span>(<span class="dv">25</span>, <span class="dv">2</span>))</span>
+<span id="cb20-6"><a href="#cb20-6" tabindex="-1"></a>)</span>
+<span id="cb20-7"><a href="#cb20-7" tabindex="-1"></a>tibble<span class="sc">::</span><span class="fu">as_tibble</span>(<span class="fu">arrow_as_data_frame</span>(foreign))</span>
+<span id="cb20-8"><a href="#cb20-8" tabindex="-1"></a><span class="co">#&gt; # A tibble: 2 × 2</span></span>
+<span id="cb20-9"><a href="#cb20-9" tabindex="-1"></a><span class="co">#&gt;      id                  amount</span></span>
+<span id="cb20-10"><a href="#cb20-10" tabindex="-1"></a><span class="co">#&gt;   &lt;int&gt;                   &lt;dec&gt;</span></span>
+<span id="cb20-11"><a href="#cb20-11" tabindex="-1"></a><span class="co">#&gt; 1     1                  100.05</span></span>
+<span id="cb20-12"><a href="#cb20-12" tabindex="-1"></a><span class="co">#&gt; 2     2 99999999999999999999.99</span></span></code></pre></div>
 <p>To find the decimal fields in a schema you didn’t write, check the
 field types:</p>
-<div class="sourceCode" id="cb20"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb20-1"><a href="#cb20-1" tabindex="-1"></a>types <span class="ot">&lt;-</span> <span class="fu">vapply</span>(foreign<span class="sc">$</span>schema<span class="sc">$</span>fields, <span class="cf">function</span>(f) f<span class="sc">$</span>type<span class="sc">$</span><span class="fu">ToString</span>(), <span class="fu">character</span>(<span class="dv">1</span>))</span>
-<span id="cb20-2"><a href="#cb20-2" tabindex="-1"></a><span class="fu">names</span>(foreign)[<span class="fu">grepl</span>(<span class="st">&quot;^decimal&quot;</span>, types)]</span>
-<span id="cb20-3"><a href="#cb20-3" tabindex="-1"></a><span class="co">#&gt; [1] &quot;amount&quot;</span></span></code></pre></div>
+<div class="sourceCode" id="cb21"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb21-1"><a href="#cb21-1" tabindex="-1"></a>types <span class="ot">&lt;-</span> <span class="fu">vapply</span>(foreign<span class="sc">$</span>schema<span class="sc">$</span>fields, <span class="cf">function</span>(f) f<span class="sc">$</span>type<span class="sc">$</span><span class="fu">ToString</span>(), <span class="fu">character</span>(<span class="dv">1</span>))</span>
+<span id="cb21-2"><a href="#cb21-2" tabindex="-1"></a><span class="fu">names</span>(foreign)[<span class="fu">grepl</span>(<span class="st">&quot;^decimal&quot;</span>, types)]</span>
+<span id="cb21-3"><a href="#cb21-3" tabindex="-1"></a><span class="co">#&gt; [1] &quot;amount&quot;</span></span></code></pre></div>
 </div>
 </div>
 <div id="where-the-two-type-systems-differ" class="section level2">
 <h2>Where the two type systems differ</h2>
 <p>Arrow’s decimals are fixed-width integers with a scale, which makes
-them narrower than a <code>decimal</code> vector in two ways worth
-planning around. Parquet adds a third.</p>
+them narrower than a <code>decimal</code> vector in three ways worth
+planning around. Parquet adds a fourth.</p>
 <p><strong>Infinity and NaN have no Arrow decimal.</strong> A
 <code>decimal</code> vector holds them happily; the conversion reports
 which element it cannot represent rather than inventing a value:</p>
-<div class="sourceCode" id="cb21"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb21-1"><a href="#cb21-1" tabindex="-1"></a>arrow<span class="sc">::</span><span class="fu">as_arrow_array</span>(decimal<span class="sc">::</span><span class="fu">decimal</span>(<span class="fu">c</span>(<span class="st">&quot;1.50&quot;</span>, <span class="st">&quot;NaN&quot;</span>)))</span>
-<span id="cb21-2"><a href="#cb21-2" tabindex="-1"></a><span class="co">#&gt; Error in `decimal_arrow_check_representable()`:</span></span>
-<span id="cb21-3"><a href="#cb21-3" tabindex="-1"></a><span class="co">#&gt; ! Arrow decimal types cannot represent infinities or NaNs; element 2 is `NaN`.</span></span></code></pre></div>
+<div class="sourceCode" id="cb22"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb22-1"><a href="#cb22-1" tabindex="-1"></a>arrow<span class="sc">::</span><span class="fu">as_arrow_array</span>(decimal<span class="sc">::</span><span class="fu">decimal</span>(<span class="fu">c</span>(<span class="st">&quot;1.50&quot;</span>, <span class="st">&quot;NaN&quot;</span>)))</span>
+<span id="cb22-2"><a href="#cb22-2" tabindex="-1"></a><span class="co">#&gt; Error in `decimal_arrow_check_representable()`:</span></span>
+<span id="cb22-3"><a href="#cb22-3" tabindex="-1"></a><span class="co">#&gt; ! Arrow decimal types cannot represent infinities or NaNs; element 2 is `NaN`.</span></span></code></pre></div>
 <p>If a column can contain them, keep it as a string in Arrow, or map
 them to <code>NA</code> before converting.</p>
 <p><strong>Precision is capped.</strong>
@@ -600,35 +651,52 @@ them to <code>NA</code> before converting.</p>
 vector has no such limit. The type is chosen for you —
 <code>decimal256()</code> when the values need it, an error when even
 that is too narrow:</p>
-<div class="sourceCode" id="cb22"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb22-1"><a href="#cb22-1" tabindex="-1"></a>big <span class="ot">&lt;-</span> decimal<span class="sc">::</span><span class="fu">decimal</span>(</span>
-<span id="cb22-2"><a href="#cb22-2" tabindex="-1"></a>  <span class="fu">c</span>(<span class="st">&quot;12345678901234567890.12345678&quot;</span>, <span class="st">&quot;0.10000000000000000001&quot;</span>),</span>
-<span id="cb22-3"><a href="#cb22-3" tabindex="-1"></a>  <span class="at">scale =</span> <span class="dv">20</span></span>
-<span id="cb22-4"><a href="#cb22-4" tabindex="-1"></a>)</span>
-<span id="cb22-5"><a href="#cb22-5" tabindex="-1"></a>arrow<span class="sc">::</span><span class="fu">infer_type</span>(big)</span>
-<span id="cb22-6"><a href="#cb22-6" tabindex="-1"></a><span class="co">#&gt; DecimalExtensionType</span></span>
-<span id="cb22-7"><a href="#cb22-7" tabindex="-1"></a><span class="co">#&gt; decimal&lt;decimal256(40, 20)&gt;</span></span></code></pre></div>
-<div class="sourceCode" id="cb23"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb23-1"><a href="#cb23-1" tabindex="-1"></a>arrow<span class="sc">::</span><span class="fu">infer_type</span>(decimal<span class="sc">::</span><span class="fu">decimal</span>(<span class="fu">strrep</span>(<span class="st">&quot;9&quot;</span>, <span class="dv">90</span>)))</span>
-<span id="cb23-2"><a href="#cb23-2" tabindex="-1"></a><span class="co">#&gt; Error in `decimal_arrow_storage_type()`:</span></span>
-<span id="cb23-3"><a href="#cb23-3" tabindex="-1"></a><span class="co">#&gt; ! `x` needs 90 digits of precision, more than the 76 digits `arrow::decimal256()` allows. Cast to `arrow::string()` instead, or reduce the scale.</span></span></code></pre></div>
+<div class="sourceCode" id="cb23"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb23-1"><a href="#cb23-1" tabindex="-1"></a>big <span class="ot">&lt;-</span> decimal<span class="sc">::</span><span class="fu">decimal</span>(</span>
+<span id="cb23-2"><a href="#cb23-2" tabindex="-1"></a>  <span class="fu">c</span>(<span class="st">&quot;12345678901234567890.12345678&quot;</span>, <span class="st">&quot;0.10000000000000000001&quot;</span>),</span>
+<span id="cb23-3"><a href="#cb23-3" tabindex="-1"></a>  <span class="at">scale =</span> <span class="dv">20</span></span>
+<span id="cb23-4"><a href="#cb23-4" tabindex="-1"></a>)</span>
+<span id="cb23-5"><a href="#cb23-5" tabindex="-1"></a>arrow<span class="sc">::</span><span class="fu">infer_type</span>(big)</span>
+<span id="cb23-6"><a href="#cb23-6" tabindex="-1"></a><span class="co">#&gt; DecimalExtensionType</span></span>
+<span id="cb23-7"><a href="#cb23-7" tabindex="-1"></a><span class="co">#&gt; decimal&lt;decimal256(40, 20)&gt;</span></span></code></pre></div>
+<div class="sourceCode" id="cb24"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb24-1"><a href="#cb24-1" tabindex="-1"></a>arrow<span class="sc">::</span><span class="fu">infer_type</span>(decimal<span class="sc">::</span><span class="fu">decimal</span>(<span class="fu">strrep</span>(<span class="st">&quot;9&quot;</span>, <span class="dv">90</span>)))</span>
+<span id="cb24-2"><a href="#cb24-2" tabindex="-1"></a><span class="co">#&gt; Error in `decimal_arrow_storage_type()`:</span></span>
+<span id="cb24-3"><a href="#cb24-3" tabindex="-1"></a><span class="co">#&gt; ! `x` needs 90 digits of precision, more than the 76 digits `arrow::decimal256()` allows. Cast to `arrow::string()` instead, or reduce the scale.</span></span></code></pre></div>
 <p>Read back through <code>double</code>, those two wide values would
 have been <code>12345678901234567168</code> and
 <code>0.10000000000000000555</code> — the first wrong from its
 seventeenth digit, the second not 0.1 at all. Through Arrow’s decimal
 type, they’re exact:</p>
-<div class="sourceCode" id="cb24"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb24-1"><a href="#cb24-1" tabindex="-1"></a><span class="fu">as_decimal</span>(arrow<span class="sc">::</span><span class="fu">as_arrow_array</span>(big))</span>
-<span id="cb24-2"><a href="#cb24-2" tabindex="-1"></a><span class="co">#&gt; &lt;decimal[2]&gt;</span></span>
-<span id="cb24-3"><a href="#cb24-3" tabindex="-1"></a><span class="co">#&gt; [1] 12345678901234567890.12345678000000000000</span></span>
-<span id="cb24-4"><a href="#cb24-4" tabindex="-1"></a><span class="co">#&gt; [2] 0.10000000000000000001</span></span></code></pre></div>
+<div class="sourceCode" id="cb25"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb25-1"><a href="#cb25-1" tabindex="-1"></a><span class="fu">as_decimal</span>(arrow<span class="sc">::</span><span class="fu">as_arrow_array</span>(big))</span>
+<span id="cb25-2"><a href="#cb25-2" tabindex="-1"></a><span class="co">#&gt; &lt;decimal[2]&gt;</span></span>
+<span id="cb25-3"><a href="#cb25-3" tabindex="-1"></a><span class="co">#&gt; [1] 12345678901234567890.12345678000000000000</span></span>
+<span id="cb25-4"><a href="#cb25-4" tabindex="-1"></a><span class="co">#&gt; [2] 0.10000000000000000001</span></span></code></pre></div>
+<p><strong>Negative zero loses its sign.</strong> A <code>decimal</code>
+vector keeps the sign of zero, as the General Decimal Arithmetic
+specification does, but an Arrow decimal is a two’s-complement integer
+with a single zero, so <code>-0.00</code> comes back as
+<code>0.00</code>:</p>
+<div class="sourceCode" id="cb26"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb26-1"><a href="#cb26-1" tabindex="-1"></a><span class="fu">as.vector</span>(arrow<span class="sc">::</span><span class="fu">as_arrow_array</span>(decimal<span class="sc">::</span><span class="fu">decimal</span>(<span class="fu">c</span>(<span class="st">&quot;-0.00&quot;</span>, <span class="st">&quot;1.25&quot;</span>))))</span>
+<span id="cb26-2"><a href="#cb26-2" tabindex="-1"></a><span class="co">#&gt; &lt;decimal[2]&gt;</span></span>
+<span id="cb26-3"><a href="#cb26-3" tabindex="-1"></a><span class="co">#&gt; [1] 0.00 1.25</span></span></code></pre></div>
+<p>The two compare equal, so only code that inspects the sign of a zero,
+through <code>as.character()</code> for example, can tell.</p>
 <p><strong>Parquet needs a scale of zero or more.</strong> Arrow’s
-decimal types accept a negative scale, so a vector like
-<code>decimal::decimal(&quot;12300&quot;, scale = -2)</code> converts to
-<code>decimal128(3, -2)</code> in memory, but Parquet’s decimal type
-does not, and <code>arrow::write_parquet()</code> refuses the column.
-Set the scale to zero before writing:</p>
-<div class="sourceCode" id="cb25"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb25-1"><a href="#cb25-1" tabindex="-1"></a>tens <span class="ot">&lt;-</span> decimal<span class="sc">::</span><span class="fu">decimal</span>(<span class="fu">c</span>(<span class="st">&quot;12300&quot;</span>, <span class="st">&quot;4500&quot;</span>), <span class="at">scale =</span> <span class="sc">-</span><span class="dv">2</span>)</span>
-<span id="cb25-2"><a href="#cb25-2" tabindex="-1"></a>arrow<span class="sc">::</span><span class="fu">infer_type</span>(<span class="fu">as_decimal</span>(tens, <span class="at">scale =</span> <span class="dv">0</span>))</span>
-<span id="cb25-3"><a href="#cb25-3" tabindex="-1"></a><span class="co">#&gt; DecimalExtensionType</span></span>
-<span id="cb25-4"><a href="#cb25-4" tabindex="-1"></a><span class="co">#&gt; decimal&lt;decimal128(5, 0)&gt;</span></span></code></pre></div>
+decimal types accept a negative scale, but Parquet’s decimal type does
+not. A vector with a negative scale, like
+<code>decimal::decimal(&quot;12300&quot;, scale = -2)</code>, is therefore written
+at scale zero, which holds the same values exactly, and it reads back
+with scale zero:</p>
+<div class="sourceCode" id="cb27"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb27-1"><a href="#cb27-1" tabindex="-1"></a>tens <span class="ot">&lt;-</span> decimal<span class="sc">::</span><span class="fu">decimal</span>(<span class="fu">c</span>(<span class="st">&quot;12300&quot;</span>, <span class="st">&quot;4500&quot;</span>), <span class="at">scale =</span> <span class="sc">-</span><span class="dv">2</span>)</span>
+<span id="cb27-2"><a href="#cb27-2" tabindex="-1"></a>arrow<span class="sc">::</span><span class="fu">infer_type</span>(tens)</span>
+<span id="cb27-3"><a href="#cb27-3" tabindex="-1"></a><span class="co">#&gt; DecimalExtensionType</span></span>
+<span id="cb27-4"><a href="#cb27-4" tabindex="-1"></a><span class="co">#&gt; decimal&lt;decimal128(5, 0)&gt;</span></span></code></pre></div>
+<p>A negative scale is still available in memory by pinning it, with
+<code>arrow_decimal_type(3, -2)</code> or
+<code>arrow::decimal128(3, -2)</code>. Don’t write such a column to
+Parquet: <code>arrow::write_parquet()</code> only rejects it after it
+has opened, and so emptied, the destination file. The same holds for any
+table that already carries a decimal field whose scale is negative or
+above its precision.</p>
 </div>
 
 
